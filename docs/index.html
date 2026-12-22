@@ -1,0 +1,1228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Scan to Word</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232346c8'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one working column; files in, a stack of page cards (scan left, editable text right), a sticky action bar out. */
+:root {
+  --bg: #f3f5f9;
+  --surface: #ffffff;
+  --sunk: #e9edf4;
+  --fg: #141a26;
+  --muted: #5b6577;
+  --line: #d6dce7;
+  --accent: #2346c8;
+  --accent-soft: #e3e9fb;
+  --on-accent: #ffffff;
+  --ok: #1d7a4c;
+  --ok-soft: #dff2e8;
+  --warn: #9a5b00;
+  --warn-soft: #fbefd9;
+  --bad: #b3261e;
+  --bad-soft: #fbe3e1;
+  --paper: #fbfbf8;
+  --ink: #23262d;
+  --shadow: 0 1px 2px rgba(20, 26, 38, .06), 0 6px 20px rgba(20, 26, 38, .06);
+  --f-display: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f131b; --surface: #171c27; --sunk: #1f2533; --fg: #e8ecf4; --muted: #9aa4b6; --line: #2c3443;
+    --accent: #7d97ff; --accent-soft: #232d4d; --on-accent: #0b1020;
+    --ok: #5fd39a; --ok-soft: #15301f; --warn: #f0b45a; --warn-soft: #33270f; --bad: #ff8a80; --bad-soft: #3a1a18;
+    --paper: #e9e9e4; --ink: #23262d; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f131b; --surface: #171c27; --sunk: #1f2533; --fg: #e8ecf4; --muted: #9aa4b6; --line: #2c3443;
+  --accent: #7d97ff; --accent-soft: #232d4d; --on-accent: #0b1020;
+  --ok: #5fd39a; --ok-soft: #15301f; --warn: #f0b45a; --warn-soft: #33270f; --bad: #ff8a80; --bad-soft: #3a1a18;
+  --paper: #e9e9e4; --ink: #23262d; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--fg); font: 15px/1.55 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0;
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding-block: 24px 150px; }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mark { width: 40px; height: 40px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; }
+.brand h1 { font: 800 1.45rem/1.1 var(--f-display); margin: 0; letter-spacing: -.01em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; text-wrap: balance; }
+.seg { display: inline-flex; background: var(--sunk); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--muted); font: 600 .8rem var(--f-body); padding: 6px 11px; border-radius: 999px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); }
+
+.drop {
+  border: 2px dashed var(--line); border-radius: 16px; background: var(--surface);
+  display: flex; align-items: center; gap: 20px; padding: 22px 24px; flex-wrap: wrap; transition: border-color .15s, background .15s;
+}
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop .ico { width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.drop .txt { flex: 1 1 220px; min-width: 0; }
+.drop strong { font: 700 1.05rem var(--f-display); display: block; }
+.drop .txt span { color: var(--muted); font-size: .88rem; }
+
+.drop.big { padding: 48px 24px; flex-direction: column; text-align: center; gap: 14px; }
+.drop.big .ico { width: 64px; height: 64px; border-radius: 18px; }
+.drop.big .txt { flex: none; }
+.drop.big strong { font-size: 1.3rem; }
+.drop.big .txt span { display: block; margin-top: 4px; }
+.drop.big .btn { padding: 12px 22px; font-size: 1rem; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: s; }
+.steps li { counter-increment: s; display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: var(--r); padding: 12px 14px; font: 600 .9rem var(--f-body); box-shadow: var(--shadow); min-width: 0; }
+.steps .sico { width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; position: relative; }
+.steps .sico::after { content: counter(s); position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 .68rem/18px var(--f-body); text-align: center; }
+.more summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font: 600 .85rem var(--f-body); color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] summary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.morebody { display: flex; flex-direction: column; gap: 10px; padding: 12px 2px 2px; }
+dialog#viewer { border: 0; padding: 0; border-radius: 16px; width: min(900px, 96vw); max-height: 92vh; background: var(--surface); color: var(--fg); box-shadow: var(--shadow); overflow: hidden; }
+dialog#viewer::backdrop { background: rgba(10, 14, 22, .6); }
+.vbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; font: 500 .8rem var(--f-mono); color: var(--muted); }
+.vbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vimg { overflow: auto; max-height: calc(92vh - 52px); background: var(--sunk); padding: 12px; }
+.vimg img { width: 100%; display: block; border-radius: 4px; background: #fff; }
+.card .scan button.zoom { all: unset; cursor: zoom-in; display: block; border-radius: 6px; }
+.card .scan button.zoom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap.empty { padding-bottom: 32px; }
+.opts { display: flex; gap: 14px 28px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.opt { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.lbl { font: 500 .72rem var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 5px 12px; font: 500 .85rem var(--f-body); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; cursor: pointer; }
+.check input { width: 17px; height: 17px; accent-color: var(--accent); }
+
+.btn { font: 600 .92rem var(--f-body); border-radius: 10px; padding: 10px 16px; cursor: pointer; border: 1px solid transparent; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--accent); color: var(--on-accent); }
+.btn-soft { background: var(--sunk); color: var(--fg); border-color: var(--line); }
+.btn-ghost { background: var(--sunk); color: var(--muted); }
+.btn-danger { background: var(--bad-soft); color: var(--bad); }
+.btn-sm { padding: 6px 11px; font-size: .82rem; border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.notice { border-radius: var(--r); padding: 12px 16px; font-size: .9rem; display: flex; gap: 10px; align-items: flex-start; }
+.notice.warn { background: var(--warn-soft); color: var(--warn); }
+.notice.bad { background: var(--bad-soft); color: var(--bad); }
+.notice.info { background: var(--sunk); color: var(--muted); }
+
+.pages { display: flex; flex-direction: column; gap: 28px; }
+.filegroup { display: flex; flex-direction: column; gap: 12px; }
+.filehead { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 4px 2px; }
+.fileinfo { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1 1 200px; }
+.fileinfo strong { font: 700 1rem var(--f-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fileinfo span { font: 500 .75rem var(--f-mono); color: var(--muted); white-space: nowrap; }
+.filehead .acts { margin-left: auto; justify-content: flex-end; flex-wrap: nowrap; }
+.card.fresh { box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
+.card { scroll-margin-top: 16px; transition: box-shadow .4s; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); overflow: hidden; }
+.card .scan { background: var(--sunk); padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card .scan img { width: 100%; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.15); background: #fff; display: block; }
+.meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 500 .75rem var(--f-mono); color: var(--muted); min-width: 0; }
+.meta .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card .body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pill { font: 600 .75rem var(--f-body); padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.queued { background: var(--sunk); color: var(--muted); }
+.pill.reading { background: var(--accent-soft); color: var(--accent); }
+.pill.reading::before { animation: pulse 1s ease-in-out infinite; }
+.pill.done, .pill.layer { background: var(--ok-soft); color: var(--ok); }
+.pill.error { background: var(--bad-soft); color: var(--bad); }
+@keyframes pulse { 50% { opacity: .25; } }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ed {
+  width: 100%; min-height: 220px; max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
+  font: 15px/1.6 var(--f-body); color: var(--fg); background: var(--bg); overflow-wrap: anywhere; white-space: normal;
+}
+.ed:focus { border-color: var(--accent); outline: none; }
+.ed:empty::before { content: attr(data-ph); color: var(--muted); }
+.ed > :first-child { margin-top: 0; }
+.ed > :last-child { margin-bottom: 0; }
+.ed h1, .ed h2, .ed h3, .ed h4 { font: 700 1.15rem/1.3 var(--f-display); margin: 1em 0 .4em; }
+.ed h1 { font-size: 1.3rem; }
+.ed p { margin: 0 0 .7em; }
+.ed ul, .ed ol { margin: 0 0 .7em; padding-left: 1.4em; }
+.ed table { border-collapse: collapse; margin: 0 0 .8em; font-size: .92em; display: block; overflow-x: auto; max-width: 100%; }
+.ed td, .ed th { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.ed th { background: var(--sunk); font-weight: 600; }
+.err { color: var(--bad); font-size: .85rem; }
+
+.bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); box-shadow: 0 -1px 0 var(--line), 0 -8px 24px rgba(0,0,0,.06);
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+.bar .in { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bar .status { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bar .count { font: 500 .8rem var(--f-mono); color: var(--muted); }
+.prog { height: 5px; background: var(--sunk); border-radius: 99px; overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.bar .go { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.fmt { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.fmt select { border: 0; background: var(--sunk); color: var(--fg); font: 600 .88rem var(--f-body); padding: 0 10px; }
+.fmt .btn { border-radius: 0; }
+.privacy { color: var(--muted); font-size: .8rem; text-align: center; }
+.toast { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(92px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: .9rem; z-index: 30; box-shadow: var(--shadow); }
+
+@media (max-width: 720px) {
+  .card { grid-template-columns: minmax(0, 1fr); }
+  .card .scan { flex-direction: row; align-items: flex-start; }
+  .card .scan img { width: 96px; flex: none; }
+  .card .scan button.zoom { flex: none; }
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .steps li { padding: 10px 12px; }
+  .drop.big { padding: 32px 18px; }
+  dialog#viewer { width: 100vw; max-width: 100vw; max-height: 94vh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
+  dialog#viewer::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 8px auto 0; }
+  .vimg { max-height: calc(94vh - 52px); padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .card .scan .meta { flex-direction: column; align-items: flex-start; }
+  .drop { padding: 18px; gap: 14px; }
+  .drop .btn { width: 100%; justify-content: center; }
+  .bar .in { gap: 8px; }
+  .bar .status { flex-basis: 100%; flex-direction: row; align-items: center; gap: 10px; }
+  .bar .status .prog { flex: 1; }
+  .bar .go { width: 100%; flex-wrap: nowrap; gap: 6px; }
+  .bar .go .fmt { flex: 1; min-width: 0; }
+  .fmt .btn-primary { flex: 1; justify-content: center; min-width: 0; }
+  #copyBtn .lbltxt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #copyBtn { padding: 9px 10px; }
+  #clearBtn { display: none; }
+  .filehead .acts { width: 100%; }
+  .filehead .lbltxt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .fmt select { padding: 0 6px; }
+  .bar .fmtx { display: none; }
+  .bar .fmt select { width: 78px; flex: none; }
+  .bar #dlBtn { padding-inline: 10px; }
+  .card .row .acts { margin-left: auto; }
+  .bar #dlBtn { overflow: hidden; }
+  .bar #dlBtn .lbltxt { overflow: hidden; text-overflow: ellipsis; }
+  .toast { left: 50%; right: auto; transform: translateX(-50%); top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
+      </div>
+      <div>
+        <h1>Scan to Word</h1>
+        <p data-i="tagline"></p>
+      </div>
+    </div>
+    <div class="seg" role="group" aria-label="Language">
+      <button type="button" data-ui="en">EN</button>
+      <button type="button" data-ui="ru">RU</button>
+      <button type="button" data-ui="tg">TJ</button>
+    </div>
+  </header>
+
+  <div id="claudeNote" class="notice warn" hidden></div>
+
+  <label class="drop" id="drop" for="file">
+    <div class="ico" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    </div>
+    <div class="txt"><strong data-i="drop"></strong><span data-i="hint"></span></div>
+    <span class="btn btn-primary" role="button" data-i="choose"></span>
+    <input id="file" type="file" multiple accept="application/pdf,image/*,.pdf,.heic,.heif" hidden>
+  </label>
+
+  <ol class="steps" id="steps">
+    <li><span class="sico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg></span><span data-i="step1"></span></li>
+    <li><span class="sico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span data-i="step2"></span></li>
+    <li><span class="sico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></svg></span><span data-i="step3"></span></li>
+  </ol>
+
+  <div class="opts">
+    <div class="opt">
+      <span class="lbl" data-i="langLabel"></span>
+      <div class="chips" id="langs"></div>
+    </div>
+    <details class="more">
+      <summary><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-i="options"></span></summary>
+      <div class="morebody">
+        <label class="check"><input type="checkbox" id="best"> <span data-i="best"></span></label>
+        <label class="check"><input type="checkbox" id="keepLines"> <span data-i="keepLines"></span></label>
+        <label class="check"><input type="checkbox" id="pageBreaks"> <span data-i="pageBreaks"></span></label>
+      </div>
+    </details>
+  </div>
+
+  <div id="errors" class="notice bad" hidden></div>
+  <section class="pages" id="pages" aria-live="polite"></section>
+  <p class="privacy" id="privacyLine"></p>
+</div>
+
+<div class="bar" id="bar" hidden>
+  <div class="in">
+    <div class="status">
+      <span class="count" id="count"></span>
+      <div class="prog"><i id="progBar"></i></div>
+    </div>
+    <div class="go">
+      <button type="button" class="btn btn-danger btn-sm" id="clearBtn" data-i="clear"></button>
+      <button type="button" class="btn btn-soft" id="copyBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span class="lbltxt" data-i="copy"></span></button>
+      <button type="button" class="btn btn-soft" id="stopBtn" data-i="stop" hidden></button>
+      <button type="button" class="btn btn-soft" id="readBtn" data-i="read" hidden></button>
+      <span class="fmt">
+        <select id="fmtSel" aria-label="Format">
+          <option value="docx">Word</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="html">HTML</option>
+        </select>
+        <button type="button" class="btn btn-primary" id="dlBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></svg><span class="lbltxt"></span><span class="fmtx"></span></button>
+      </span>
+    </div>
+  </div>
+</div>
+<dialog id="viewer" aria-label="Page">
+  <div class="vbar"><span id="vname"></span><button type="button" class="btn btn-soft btn-sm" id="vclose" data-i="close"></button></div>
+  <div class="vimg"><img id="vimg" alt=""></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+"use strict";
+/* ------------------------------------------------------------------ strings */
+const T = {
+  en: {
+    tagline: "Turn scans, photos and PDFs into editable text.",
+    drop: "Drop PDFs or photos here", hint: "PDF, JPG, PNG, HEIC, TIFF. Phone photos work.", choose: "Choose files",
+    langLabel: "Document language", auto: "Detect", other: "Other",
+    options: "Options", best: "Best accuracy, slower", keepLines: "Keep line breaks", more: "More", close: "Close",
+    step1: "Add PDFs or photos", step2: "Check the text", step3: "Download Word or text",
+    read: "Read the rest", stop: "Stop", clear: "Clear all", copy: "Copy text", copied: "Copied",
+    download: "Download", downloadAll: "Download all", copyAll: "Copy all", removeFile: "Remove file", pagesN: "{n} pages", page1: "1 page", pageBreaks: "Each page on a new page",
+    queued: "Waiting", reading: "Reading", done: "Read by Claude", doneLocal: "Done", loadingLang: "Loading language...", layer: "Text from PDF", error: "Failed",
+    retry: "Read again", remove: "Remove",
+    count: "Pages: {n}", progress: "{d} of {n} read", ready: "{n} not read yet",
+    editorPh: "The text appears here. You can edit it.",
+    noClaude: "Reading scans needs Claude. Open this page on claude.ai while signed in. PDFs that already contain text work here too.",
+    notGranted: "Claude was not allowed for this page, so scans cannot be read. PDFs that contain text still work.",
+    rateLimited: "Claude is busy or your usage limit is reached. Try again in a few minutes.",
+    imgRejected: "This image could not be read. Try a JPG or PNG.",
+    refused: "Claude did not read this page.",
+    signin: "Your Claude session expired. Sign in again, then press Read again.",
+    generic: "Something went wrong. Try again.",
+    unsupported: "{name}: this file type is not supported. Use PDF, JPG, PNG or WebP.",
+    heic: "{name}: this browser cannot open this photo. Save it as JPG or PNG first.",
+    badPdf: "{name}: this PDF could not be opened. It may be damaged or password protected.",
+    added: "Added {n} pages. Reading now.", addedOnly: "Added {n} pages.", saved: "Saved {file}", noDownloads: "Downloads are not available here. Use Copy text instead.",
+    nothing: "There is no text yet.",
+    privacy: "Files stay in your browser. Only page images are sent to Claude, through your own Claude account.",
+    privacyLocal: "Files stay in your browser. Nothing is uploaded to any server."
+  },
+  ru: {
+    tagline: "Превращайте сканы, фото и PDF в редактируемый текст.",
+    drop: "Перетащите сюда PDF или фото", hint: "PDF, JPG, PNG, HEIC, TIFF. Подойдут фото с телефона.", choose: "Выбрать файлы",
+    langLabel: "Язык документа", auto: "Определить", other: "Другой",
+    options: "Настройки", best: "Максимальная точность, медленнее", keepLines: "Сохранять переносы строк", more: "Ещё", close: "Закрыть",
+    step1: "Добавьте PDF или фото", step2: "Проверьте текст", step3: "Скачайте Word или текст",
+    read: "Распознать остальные", stop: "Остановить", clear: "Очистить", copy: "Копировать текст", copied: "Скопировано",
+    download: "Скачать", downloadAll: "Скачать всё", copyAll: "Копировать всё", removeFile: "Удалить файл", pagesN: "Страниц: {n}", page1: "1 страница", pageBreaks: "Каждая страница с новой",
+    queued: "В очереди", reading: "Распознаётся", done: "Распознано Claude", doneLocal: "Готово", loadingLang: "Загрузка языка...", layer: "Текст из PDF", error: "Ошибка",
+    retry: "Распознать снова", remove: "Удалить",
+    count: "Страниц: {n}", progress: "Готово {d} из {n}", ready: "Ещё не распознано: {n}",
+    editorPh: "Текст появится здесь. Его можно править.",
+    noClaude: "Для распознавания сканов нужен Claude. Откройте эту страницу на claude.ai, войдя в аккаунт. PDF с текстовым слоем работают и здесь.",
+    notGranted: "Доступ к Claude для этой страницы не разрешён, поэтому сканы не распознаются. PDF с текстом работают.",
+    rateLimited: "Claude занят или достигнут лимит использования. Попробуйте через несколько минут.",
+    imgRejected: "Не удалось прочитать изображение. Попробуйте JPG или PNG.",
+    refused: "Claude не стал распознавать эту страницу.",
+    signin: "Сессия Claude истекла. Войдите снова и нажмите «Распознать снова».",
+    generic: "Что-то пошло не так. Попробуйте ещё раз.",
+    unsupported: "{name}: этот тип файла не поддерживается. Используйте PDF, JPG, PNG или WebP.",
+    heic: "{name}: этот браузер не открывает это фото. Сохраните его как JPG или PNG.",
+    badPdf: "{name}: не удалось открыть PDF. Возможно, он повреждён или защищён паролем.",
+    added: "Добавлено страниц: {n}. Распознаём.", addedOnly: "Добавлено страниц: {n}.", saved: "Сохранено: {file}", noDownloads: "Скачивание здесь недоступно. Используйте «Копировать текст».",
+    nothing: "Текста пока нет.",
+    privacy: "Файлы остаются в вашем браузере. Claude получает только изображения страниц, через ваш аккаунт Claude.",
+    privacyLocal: "Файлы остаются в вашем браузере и никуда не отправляются."
+  },
+  tg: {
+    tagline: "Скан, акс ва PDF-ро ба матни таҳриршаванда табдил диҳед.",
+    drop: "PDF ё аксро ба ин ҷо кашед", hint: "PDF, JPG, PNG, HEIC, TIFF. Акси телефон ҳам мешавад.", choose: "Интихоби файлҳо",
+    langLabel: "Забони ҳуҷҷат", auto: "Муайян кардан", other: "Дигар",
+    options: "Танзимот", best: "Дақиқии беҳтарин, сусттар", keepLines: "Сатрҳоро нигоҳ доштан", more: "Боз", close: "Пӯшидан",
+    step1: "PDF ё акс илова кунед", step2: "Матнро санҷед", step3: "Word ё матнро боргирӣ кунед",
+    read: "Боқимондаро хондан", stop: "Қатъ кардан", clear: "Тоза кардан", copy: "Нусха бардоштан", copied: "Нусха шуд",
+    download: "Боргирӣ", downloadAll: "Ҳамаашро боргирӣ", copyAll: "Ҳамаашро нусха", removeFile: "Файлро нест кардан", pagesN: "{n} саҳифа", page1: "1 саҳифа", pageBreaks: "Ҳар саҳифа аз саҳифаи нав",
+    queued: "Дар навбат", reading: "Хонда мешавад", done: "Claude хонд", doneLocal: "Тайёр", loadingLang: "Боргирии забон...", layer: "Матн аз PDF", error: "Хато",
+    retry: "Аз нав хондан", remove: "Нест кардан",
+    count: "Саҳифаҳо: {n}", progress: "{d} аз {n} хонда шуд", ready: "Ҳоло хонда нашуд: {n}",
+    editorPh: "Матн дар ин ҷо пайдо мешавад. Онро таҳрир кардан мумкин аст.",
+    noClaude: "Барои хондани сканҳо Claude лозим аст. Ин саҳифаро дар claude.ai бо ҳисоби худ кушоед. PDF-ҳое, ки аллакай матн доранд, дар ин ҷо ҳам кор мекунанд.",
+    notGranted: "Ба ин саҳифа иҷозати Claude дода нашуд, бинобар ин сканҳо хонда намешаванд. PDF-ҳои матндор кор мекунанд.",
+    rateLimited: "Claude банд аст ё ҳадди истифода тамом шуд. Пас аз чанд дақиқа боз кӯшиш кунед.",
+    imgRejected: "Аксро хондан нашуд. JPG ё PNG-ро санҷед.",
+    refused: "Claude ин саҳифаро нахонд.",
+    signin: "Ҷаласаи Claude ба охир расид. Аз нав ворид шавед ва «Аз нав хондан»-ро пахш кунед.",
+    generic: "Хатое рух дод. Боз кӯшиш кунед.",
+    unsupported: "{name}: ин навъи файл дастгирӣ намешавад. PDF, JPG, PNG ё WebP истифода баред.",
+    heic: "{name}: ин браузер ин аксро намекушояд. Онро ҳамчун JPG ё PNG захира кунед.",
+    badPdf: "{name}: PDF кушода нашуд. Шояд вайрон аст ё парол дорад.",
+    added: "Саҳифаҳо илова шуд: {n}. Хонда истодаем.", addedOnly: "Саҳифаҳо илова шуд: {n}.", saved: "Захира шуд: {file}", noDownloads: "Боргирӣ дар ин ҷо дастрас нест. «Нусха бардоштан»-ро истифода баред.",
+    nothing: "Ҳоло матн нест.",
+    privacy: "Файлҳо дар браузери шумо мемонанд. Ба Claude танҳо акси саҳифаҳо фиристода мешавад, бо ҳисоби Claude-и худатон.",
+    privacyLocal: "Файлҳо дар браузери шумо мемонанд ва ба ягон сервер фиристода намешаванд."
+  }
+};
+const LANGS = [
+  { id: "en", label: "English", name: "English", tess: "eng" },
+  { id: "ru", label: "Русский", name: "Russian", tess: "rus" },
+  { id: "tg", label: "Тоҷикӣ", name: "Tajik (Cyrillic)", tess: "tgk" },
+  { id: "uz", label: "Oʻzbekcha", name: "Uzbek", tess: "uzb" },
+  { id: "de", label: "Deutsch", name: "German", tess: "deu" },
+  { id: "fr", label: "Français", name: "French", tess: "fra" },
+  { id: "ar", label: "العربية", name: "Arabic", tess: "ara" },
+  { id: "fa", label: "فارسی", name: "Persian", tess: "fas" }
+];
+
+let ui = "en";
+try { const s = localStorage.getItem("s2w-ui"); if (T[s]) ui = s; else if (/^ru/i.test(navigator.language)) ui = "ru"; else if (/^tg/i.test(navigator.language)) ui = "tg"; } catch (e) {}
+const t = (k, vars) => (T[ui][k] || T.en[k] || k).replace(/\{(\w+)\}/g, (_, v) => vars && vars[v] != null ? vars[v] : "");
+
+/* ------------------------------------------------------------------ state */
+const state = { pages: [], langs: new Set(), running: false, ctl: null, allLangs: false };
+let pid = 0, fid = 0, currentFile = 0;
+let sample = null, sampleImages = null, downloads = null, claudeChecked = false, claudeBlocked = null;
+const useClaude = () => !!(sample && sampleImages);
+const canOcr = () => !window.claude || useClaude();
+const $ = (s) => document.querySelector(s);
+
+/* ------------------------------------------------------------------ claude runtime (optional; standalone uses Tesseract.js) */
+(async () => {
+  if (!window.claude || !window.claude.use) { claudeChecked = true; claudeBlocked = null; renderNote(); renderPrivacy(); renderBar(); return; }
+  try {
+    const [s, d] = await Promise.all([window.claude.use("sample"), window.claude.use("downloads")]);
+    sample = s; downloads = d;
+    if (sample) {
+      const lim = await sample.limits().catch(() => null);
+      sampleImages = lim && lim.images ? lim.images : null;
+    }
+  } catch (e) { /* treated as absent */ }
+  claudeChecked = true;
+  if (!sample || !sampleImages) claudeBlocked = "noClaude";
+  renderNote(); renderPrivacy(); renderBar();
+})();
+
+function renderNote() {
+  const n = $("#claudeNote");
+  n.hidden = !(claudeChecked && claudeBlocked);
+  if (!n.hidden) n.textContent = t(claudeBlocked);
+}
+function renderPrivacy() {
+  const p = $("#privacyLine");
+  if (p) p.textContent = t(useClaude() ? "privacy" : "privacyLocal");
+}
+
+/* ------------------------------------------------------------------ file intake */
+const drop = $("#drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+$("#file").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+document.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) addFiles(f); });
+
+const errs = [];
+function showErr(msg) { errs.push(msg); const el = $("#errors"); el.hidden = false; el.textContent = errs.slice(-4).join(" "); }
+
+async function addFiles(list) {
+  const files = [...list];
+  if (!files.length) return;
+  errs.length = 0; $("#errors").hidden = true;
+  const before = state.pages.length;
+  for (const f of files) {
+    currentFile = ++fid;
+    const name = f.name || "file";
+    const ext = name.split(".").pop().toLowerCase();
+    try {
+      if (f.type === "application/pdf" || ext === "pdf") await addPdf(f);
+      else if (/^image\//.test(f.type) || ["jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tif", "tiff", "avif"].includes(ext)) {
+        // Safari opens HEIC and TIFF itself; other browsers get a decoder loaded only when such a file arrives.
+        try { await addImage(f); }
+        catch (e) {
+          try {
+            if (["tif", "tiff"].includes(ext) || /tiff/.test(f.type)) await addTiff(f);
+            else if (["heic", "heif"].includes(ext) || /heic|heif/.test(f.type)) await addImage(await heicToJpeg(f), name);
+            else throw e;
+          } catch (e2) { showErr(t("heic", { name })); }
+        }
+      }
+      else showErr(t("unsupported", { name }));
+    } catch (e) {
+      showErr(t("badPdf", { name }));
+    }
+    render();
+  }
+  // New pages go after the existing ones: bring the first one into view so it is never missed.
+  const added = state.pages.slice(before);
+  if (added.length) {
+    const card = document.querySelector(`[data-card="${added[0].id}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      added.forEach(p => document.querySelector(`[data-card="${p.id}"]`)?.classList.add("fresh"));
+      setTimeout(() => document.querySelectorAll(".card.fresh").forEach(c => c.classList.remove("fresh")), 2400);
+    }
+    const willRead = canOcr() && added.some(p => p.status === "queued");
+    toast(t(willRead ? "added" : "addedOnly", { n: added.length }) + (errs.length ? " " + errs.join(" ") : ""));
+    if (willRead) runQueue();
+  } else if (errs.length) {
+    toast(errs.join(" "));
+    $("#errors").scrollIntoView({ block: "center" });
+  }
+}
+
+function canvasFrom(w, h) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+function thumb(canvas) {
+  const s = 360 / canvas.width, c = canvasFrom(360, canvas.height * s);
+  c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", .7);
+}
+
+async function decodeImage(file) {
+  // createImageBitmap needs no URL, so the frame's image rules cannot block it; data: URL as a fallback.
+  if (window.createImageBitmap) {
+    try { const b = await createImageBitmap(file, { imageOrientation: "from-image" }); return { src: b, w: b.width, h: b.height }; } catch (e) {}
+  }
+  const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataUrl; });
+  return { src: img, w: img.naturalWidth, h: img.naturalHeight };
+}
+
+function pushImage(src, w, h, source, where) {
+  const scale = Math.min(1, 3000 / Math.max(w, h));
+  const c = canvasFrom(w * scale, h * scale);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+  state.pages.push({ id: ++pid, file: currentFile, source, where, canvas: c, thumb: thumb(c), text: "", status: "queued", err: "", engine: "" });
+}
+async function addImage(file, name) {
+  const { src, w, h } = await decodeImage(file);
+  pushImage(src, w, h, name || file.name, "");
+  if (src.close) src.close();
+}
+const libs = {};
+function loadScript(url) {
+  return libs[url] || (libs[url] = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = url; s.onload = res;
+    s.onerror = () => { delete libs[url]; rej(new Error("load")); }; document.head.appendChild(s);
+  }));
+}
+async function heicToJpeg(file) {
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js");
+  const out = await heic2any({ blob: file, toType: "image/jpeg", quality: .92 });
+  return Array.isArray(out) ? out[0] : out;
+}
+async function addTiff(file) {
+  // Office scanners often save multi-page TIFF: every page becomes its own card.
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js");
+  await loadScript("https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js");
+  const buf = await file.arrayBuffer(), ifds = UTIF.decode(buf);
+  const pages = ifds.filter(d => d.t256 && d.t257);
+  if (!pages.length) throw new Error("empty tiff");
+  for (let k = 0; k < pages.length; k++) {
+    const ifd = pages[k]; UTIF.decodeImage(buf, ifd, ifds);
+    const w = ifd.width, h = ifd.height, c0 = canvasFrom(w, h);
+    c0.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(UTIF.toRGBA8(ifd).buffer), w, h), 0, 0);
+    pushImage(c0, w, h, file.name, pages.length > 1 ? "p" + (k + 1) : "");
+    render();
+  }
+}
+
+function looksGarbled(s) {
+  const x = s.replace(/\s/g, "");
+  if (x.length < 40) return true;
+  let bad = 0, letters = 0;
+  for (const ch of x) { const c = ch.codePointAt(0); if (c === 0xfffd || c < 32 || (c >= 0xe000 && c <= 0xf8ff)) bad++; if (/\p{L}/u.test(ch)) letters++; }
+  return bad / x.length > .05 || letters / x.length < .3;
+}
+
+function layerText(items) {
+  // Lines come from y changes; empty end-of-line markers carry the NEXT line's y, so skip them.
+  const lines = []; let cur = "", lastY = null, lastH = 10, gapBefore = false;
+  for (const it of items) {
+    if (!it.str) continue;
+    const y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || lastH;
+    if (lastY !== null && Math.abs(y - lastY) > h * .5) {
+      if (cur.trim()) lines.push({ s: cur.trimEnd(), gap: gapBefore });
+      gapBefore = lastY - y > lastH * 1.8; cur = "";
+    }
+    cur += it.str.replace(/\u00a0/g, " "); lastY = y; lastH = h;
+  }
+  if (cur.trim()) lines.push({ s: cur.trimEnd(), gap: gapBefore });
+  // A soft hyphen (U+00AD) at a line end splits a word; inside a line it is a printed hyphen.
+  lines.forEach(l => { l.s = l.s.replace(/\u00ad(?!$)/g, "-").replace(/\u00ad$/, "-"); });
+  const maxLen = Math.max(0, ...lines.map(l => l.s.length));
+  let out = "", prev = "";
+  for (const l of lines) {
+    const wrapped = prev.length > .7 * maxLen && /^\p{Ll}/u.test(l.s) && !l.gap;   // prose wrapped by page width
+    if (!out) out = l.s;
+    else if (l.gap) out += "\n\n" + l.s;
+    else if (wrapped && prev.endsWith("-")) out = out.slice(0, -1) + l.s;
+    else out += (wrapped ? " " : "\n") + l.s;
+    prev = l.s;
+  }
+  return out.trim();
+}
+
+async function addPdf(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const scale = 2200 / Math.max(base.width, base.height);
+    const vp = page.getViewport({ scale });
+    const c = canvasFrom(vp.width, vp.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    const tc = await page.getTextContent();
+    const text = layerText(tc.items);
+    const usable = !looksGarbled(text);
+    state.pages.push({ id: ++pid, file: currentFile, source: file.name, where: "p" + n, canvas: c, thumb: thumb(c),
+      text: usable ? text : "", status: usable ? "layer" : "queued", err: "", engine: "" });
+    render();
+  }
+}
+
+/* ------------------------------------------------------------------ image prep */
+// Crop blank margins so the text gets more of the pixels OCR sees.
+function trimMargins(canvas) {
+  const W = 400, k = W / canvas.width, H = Math.max(1, Math.round(canvas.height * k));
+  const sm = canvasFrom(W, H), g = sm.getContext("2d"); g.drawImage(canvas, 0, 0, W, H);
+  const px = g.getImageData(0, 0, W, H).data, rows = new Array(H).fill(0), cols = new Array(W).fill(0);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4; if (px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11 < 170) { rows[y]++; cols[x]++; }
+  }
+  const first = (a) => a.findIndex(v => v > 1), last = (a) => a.length - 1 - [...a].reverse().findIndex(v => v > 1);
+  const y0 = first(rows), x0 = first(cols);
+  if (y0 < 0 || x0 < 0) return canvas;
+  const pad = 12, X0 = Math.max(0, (x0 - pad) / k), Y0 = Math.max(0, (y0 - pad) / k);
+  const X1 = Math.min(canvas.width, (last(cols) + 1 + pad) / k), Y1 = Math.min(canvas.height, (last(rows) + 1 + pad) / k);
+  if ((X1 - X0) * (Y1 - Y0) > .9 * canvas.width * canvas.height) return canvas;
+  const c = canvasFrom(X1 - X0, Y1 - Y0); c.getContext("2d").drawImage(canvas, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, c.width, c.height);
+  return c;
+}
+
+/* ------------------------------------------------------------------ standalone Tesseract.js OCR */
+let tessWorker = null, tessKey = "", activeProgressCb = null;
+
+function resolveTessLangs() {
+  if (state.langs.size > 0) {
+    const list = [...state.langs].map(id => LANGS.find(l => l.id === id)?.tess).filter(Boolean);
+    if (list.length) return list.join("+");
+  }
+  if (ui === "tg") return "tgk+rus+eng";
+  if (ui === "ru") return "rus+eng";
+  return "eng+rus";
+}
+
+function preprocessForOcr(canvas) {
+  const trimmed = trimMargins(canvas);
+  const tw = trimmed.width, th = trimmed.height;
+  let scale = 1;
+  if (tw < 1500) scale = Math.min(2, 1500 / tw);
+  if (tw * scale > 2600) scale = 2600 / tw;
+  const w = Math.max(1, Math.round(tw * scale));
+  const h = Math.max(1, Math.round(th * scale));
+  const c = canvasFrom(w, h);
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, w, h);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(trimmed, 0, 0, w, h);
+  // Grayscale + mild contrast stretch for cleaner phone photos and scans
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data;
+  let min = 255, max = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+    if (lum < min) min = lum;
+    if (lum > max) max = lum;
+  }
+  const span = Math.max(1, max - min);
+  const stretch = span > 20 && span < 235;
+  for (let i = 0; i < d.length; i += 4) {
+    let v = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+    if (stretch) v = ((v - min) / span) * 255;
+    // Mild S-like contrast boost around midtone
+    v = (v - 128) * 1.15 + 128;
+    const out = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+    d[i] = out; d[i + 1] = out; d[i + 2] = out; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+async function terminateTessWorker() {
+  if (tessWorker) {
+    const w = tessWorker;
+    tessWorker = null;
+    tessKey = "";
+    try { await w.terminate(); } catch (e) {}
+  }
+}
+
+async function getTessWorker(langs, best, onProgress) {
+  activeProgressCb = onProgress;
+  await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+  const key = langs + "|" + (best ? "best" : "fast");
+  if (tessWorker && tessKey === key) return tessWorker;
+  await terminateTessWorker();
+  const langPath = best
+    ? "https://tessdata.projectnaptha.com/4.0.0_best"
+    : "https://tessdata.projectnaptha.com/4.0.0_fast";
+  tessWorker = await window.Tesseract.createWorker(langs, 1, {
+    langPath,
+    logger: (m) => { if (activeProgressCb) activeProgressCb(m); }
+  });
+  tessKey = key;
+  return tessWorker;
+}
+
+function cleanOcrText(raw, keepLines) {
+  const cleaned = (raw || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map(l => l.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!cleaned || keepLines) return cleaned;
+  const paragraphs = cleaned.split(/\n{2,}/);
+  const out = [];
+  for (const para of paragraphs) {
+    const lines = para.split("\n").map(l => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    const maxLen = Math.max(...lines.map(l => l.length));
+    let merged = "";
+    let prev = "";
+    for (const l of lines) {
+      const isList = /^([-*•]|\d{1,3}[.)])\s+/.test(l);
+      const isPrevList = /^([-*•]|\d{1,3}[.)])\s+/.test(prev);
+      const isLabel = /^[A-Za-zА-Яа-яЁёҒғӢӣҚқӮӯҲҳҶҷ][^:]{0,40}:\s+/.test(l);
+      const shortLine = prev.length > 0 && prev.length < maxLen * 0.65;
+      if (!merged) {
+        merged = l;
+      } else if (isList || isPrevList || isLabel || shortLine) {
+        merged += "\n" + l;
+      } else if (prev.endsWith("-") && /^\p{Ll}/u.test(l)) {
+        merged = merged.slice(0, -1) + l;
+      } else {
+        merged += " " + l;
+      }
+      prev = l;
+    }
+    out.push(merged);
+  }
+  return out.join("\n\n").trim();
+}
+
+function updatePillText(pageId, text) {
+  const pill = document.querySelector(`[data-card="${pageId}"] .pill`);
+  if (pill) pill.textContent = text;
+}
+
+async function readPageLocal(p, signal) {
+  p.status = "reading"; p.err = ""; p.text = ""; p.engine = "local";
+  renderCard(p); renderBar();
+  const langs = resolveTessLangs();
+  const best = $("#best").checked;
+  const keepLines = $("#keepLines").checked;
+  const onProgress = (m) => {
+    if (!m || signal.aborted) return;
+    if (m.status === "loading language traineddata" || m.status === "initializing api") {
+      const pct = typeof m.progress === "number" ? ` ${Math.round(m.progress * 100)}%` : "";
+      updatePillText(p.id, t("loadingLang") + pct);
+    } else if (m.status === "recognizing text" && typeof m.progress === "number") {
+      updatePillText(p.id, `${t("reading")} ${Math.round(m.progress * 100)}%`);
+    }
+  };
+  try {
+    const prep = preprocessForOcr(p.canvas);
+    const worker = await getTessWorker(langs, best, onProgress);
+    if (signal.aborted) {
+      await terminateTessWorker();
+      p.status = "queued"; p.text = "";
+      return;
+    }
+    const { data } = await worker.recognize(prep);
+    if (signal.aborted) {
+      await terminateTessWorker();
+      p.status = "queued"; p.text = "";
+      return;
+    }
+    p.text = cleanOcrText(data && data.text, keepLines);
+    p.status = "done";
+  } catch (e) {
+    if (signal.aborted) {
+      await terminateTessWorker();
+      p.status = "queued"; p.text = "";
+    } else {
+      p.status = "error";
+      p.err = t("generic");
+    }
+  } finally {
+    activeProgressCb = null;
+    renderCard(p);
+    renderBar();
+  }
+}
+
+/* ------------------------------------------------------------------ reading with Claude (when inside Claude Artifact) */
+function tiles(canvas, max) {
+  canvas = trimMargins(canvas);
+  const w = canvas.width, h = canvas.height;
+  const cut = (y0, y1) => { const c = canvasFrom(w, y1 - y0); c.getContext("2d").drawImage(canvas, 0, y0, w, y1 - y0, 0, 0, w, y1 - y0); return c; };
+  // Claude sees each image at about 1.15 MP and at most 1568 px on the long side: use as many
+  // overlapping horizontal bands as it takes to keep the full sharpness, up to the image limit.
+  const best = Math.min(1, 1568 / w), n = Math.max(1, Math.min(max || 1, Math.ceil(w * h * best * best / 1.15e6), 4));
+  if (n === 1) return [canvas];
+  const band = h / n, o = Math.min(h * .03, band * .2), out = [];
+  for (let k = 0; k < n; k++) out.push(cut(Math.max(0, k * band - o), Math.min(h, (k + 1) * band + o)));
+  return out;
+}
+const toBlob = (c) => new Promise(r => c.toBlob(r, "image/jpeg", .92));
+
+function prompt(n) {
+  const langs = [...state.langs].map(id => LANGS.find(l => l.id === id)?.name).filter(Boolean);
+  const keep = $("#keepLines").checked;
+  return [
+    "You are a precise OCR engine. Transcribe ALL text visible in the attached image" + (n > 1 ? `s. They are ${n} horizontal bands of ONE page, top to bottom, and neighbouring bands overlap slightly: write lines that appear in two bands only once.` : "."),
+    langs.length ? `The document is in ${langs.join(" and ")}.` : "Detect the language yourself.",
+    "Rules:",
+    "- Copy the text exactly as printed, in its original language and spelling. Do not translate, summarise, correct grammar or add anything.",
+    "- Tajik Cyrillic uses the letters ғ ӣ қ ӯ ҳ ҷ (and capitals Ғ Ӣ Қ Ӯ Ҳ Ҷ). Keep them; never replace them with similar Russian letters.",
+    "- Check every number, date, amount, ID and name twice against the image.",
+    keep ? "- Keep the original line breaks exactly." : "- Join lines that are only wrapped by the page width into paragraphs. Keep real breaks: headings, list items, 'Label: value' lines, addresses, signatures.",
+    "- Use light Markdown only where the page shows it: # for titles and headings, '- ' or '1. ' for lists, **bold** for clearly bold labels, and Markdown tables (| a | b |) for tables, keeping every row and column.",
+    "- Read multi-column pages column by column. Ignore page furniture such as scanner marks.",
+    "- Handwriting: transcribe it. Stamps, seals and signatures: write [stamp: visible text] or [signature].",
+    "- If a word cannot be read, write [unreadable]. Never guess names, numbers or amounts.",
+    "- If the image has no text at all, answer exactly: [no text]",
+    "Answer with the transcription only: no introduction, no comments, no code fences."
+  ].join("\n");
+}
+
+function errCopy(code) {
+  if (code === "rate_limited") return t("rateLimited");
+  if (code === "image_rejected") return t("imgRejected");
+  if (code === "refused") return t("refused");
+  if (code === "session_expired") return t("signin");
+  if (["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "images_unavailable"].includes(code)) return t("notGranted");
+  return t("generic");
+}
+
+async function readPage(p, signal) {
+  if (!useClaude()) return readPageLocal(p, signal);
+  p.status = "reading"; p.err = ""; p.text = ""; p.engine = "claude"; renderCard(p); renderBar();
+  const parts = tiles(p.canvas, sampleImages.maxCount);
+  const blobs = await Promise.all(parts.map(toBlob));
+  try {
+    const res = await sample(prompt(blobs.length), {
+      images: blobs, modelTier: $("#best").checked ? "complex" : "default", signal,
+      onText: ({ text }) => { p.text = cleanAnswer(text); const ed = document.querySelector(`[data-ed="${p.id}"]`); if (ed && document.activeElement !== ed) ed.innerHTML = mdToHtml(p.text); }
+    });
+    p.text = cleanAnswer(res.text); p.status = "done";
+  } catch (e) {
+    if (e && e.code === "cancelled") { p.status = "queued"; p.text = ""; }
+    else {
+      p.status = "error"; p.err = errCopy(e && e.code); if (e && e.text) p.text = cleanAnswer(e.text);
+      if (e && ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "images_unavailable"].includes(e.code)) {
+        claudeBlocked = "notGranted"; renderNote(); throw e;
+      }
+      if (e && (e.code === "rate_limited" || e.code === "session_expired")) throw e;
+    }
+  } finally { renderCard(p); renderBar(); }
+}
+function cleanAnswer(s) { return (s || "").replace(/^```[a-z]*\n?/i, "").replace(/\n?```\s*$/, "").trim(); }
+
+// Workers pick the next waiting page each time, so files added while reading join the same run.
+async function runQueue() {
+  if (!canOcr() || state.running) return;
+  if (!state.pages.some(p => p.status === "queued")) return;
+  state.running = true; state.ctl = new AbortController(); renderBar();
+  let stop = false;
+  const worker = async () => {
+    while (!stop && !state.ctl.signal.aborted) {
+      const p = state.pages.find(x => x.status === "queued");
+      if (!p) break;
+      try { await readPage(p, state.ctl.signal); } catch (e) { stop = true; }
+    }
+  };
+  // Claude runs two pages at once; in-browser Tesseract runs sequentially to protect mobile memory.
+  await Promise.all(useClaude() ? [worker(), worker()] : [worker()]);
+  state.running = false; state.ctl = null; renderBar();
+}
+
+/* ------------------------------------------------------------------ rendering */
+function renderStatic() {
+  document.documentElement.lang = ui === "tg" ? "tg" : ui;
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
+  document.querySelectorAll("[data-ui]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ui === ui)));
+  const box = $("#langs"); box.textContent = "";
+  const mk = (id, label) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = label;
+    b.setAttribute("aria-pressed", String(id === "auto" ? state.langs.size === 0 : state.langs.has(id)));
+    b.onclick = () => { if (id === "auto") state.langs.clear(); else state.langs.has(id) ? state.langs.delete(id) : state.langs.add(id); renderStatic(); };
+    box.appendChild(b);
+  };
+  mk("auto", t("auto"));
+  // Tajik, Russian and English first; the rest behind "More" unless one of them is picked.
+  const main = ["tg", "ru", "en"], showAll = state.allLangs || [...state.langs].some(id => !main.includes(id));
+  main.forEach(id => mk(id, LANGS.find(l => l.id === id).label));
+  if (showAll) LANGS.filter(l => !main.includes(l.id)).forEach(l => mk(l.id, l.label));
+  else { const m = document.createElement("button"); m.type = "button"; m.className = "chip chip-more"; m.textContent = "+ " + t("more"); m.onclick = () => { state.allLangs = true; renderStatic(); }; box.appendChild(m); }
+  $("#copyBtn").setAttribute("aria-label", t("copy"));
+  renderNote();
+  renderPrivacy();
+}
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function cardFor(p) {
+  const card = el("article", "card"); card.dataset.card = p.id;
+  const scan = el("div", "scan");
+  const img = el("img"); img.src = p.thumb; img.alt = p.source + " " + p.where; img.loading = "lazy";
+  const zoom = el("button", "zoom"); zoom.type = "button"; zoom.setAttribute("aria-label", p.source + " " + p.where); zoom.append(img);
+  zoom.onclick = () => openViewer(p);
+  const meta = el("div", "meta");
+  meta.append(el("span", "name", p.source), el("span", "", p.where || ""));
+  scan.append(zoom, meta);
+  const body = el("div", "body");
+  const row = el("div", "row");
+  const pillKey = p.status === "done" ? (p.engine === "claude" ? "done" : "doneLocal") : p.status;
+  const pill = el("span", "pill " + p.status, t(pillKey));
+  const acts = el("div", "acts");
+  {
+    if (p.status !== "reading" && canOcr()) {
+      const rb = el("button", "btn btn-soft btn-sm", t("retry")); rb.type = "button";
+      rb.onclick = () => { p.status = "queued"; renderCard(p); runQueue(); };
+      acts.append(rb);
+    }
+    const del = el("button", "btn btn-ghost btn-sm", t("remove")); del.type = "button";
+    del.onclick = () => { if (p.status === "reading") return; state.pages = state.pages.filter(x => x !== p); render(); };
+    acts.append(del);
+  }
+  row.append(pill, acts);
+  // Formatted editor: headings, bold and tables look as they will in Word; edits are kept as Markdown.
+  const ta = el("div", "ed"); ta.contentEditable = "true"; ta.id = "ed-" + p.id; ta.dataset.ed = p.id; ta.dataset.ph = t("editorPh");
+  ta.setAttribute("role", "textbox"); ta.setAttribute("aria-multiline", "true"); ta.setAttribute("aria-label", p.source + " " + p.where);
+  ta.innerHTML = mdToHtml(p.text);
+  ta.oninput = () => { p.text = domToMd(ta); if (!ta.textContent.trim()) ta.textContent = ""; renderBar(); };
+  ta.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+  body.append(row);
+  if (p.err) body.append(el("div", "err", p.err));
+  body.append(ta);
+  card.append(scan, body);
+  return card;
+}
+function renderCard(p) {
+  const old = document.querySelector(`[data-card="${p.id}"]`);
+  if (!old) return render();
+  const focused = document.activeElement && document.activeElement.dataset.ed == p.id;
+  if (focused) return;                       // never yank the editor from someone typing
+  old.replaceWith(cardFor(p));
+}
+function groups() {
+  const m = new Map();
+  state.pages.forEach(p => { if (!m.has(p.file)) m.set(p.file, []); m.get(p.file).push(p); });
+  return [...m.values()];
+}
+function headFor(pages) {
+  const h = el("div", "filehead"); h.dataset.head = pages[0].file;
+  const info = el("div", "fileinfo");
+  info.append(el("strong", "", pages[0].source), el("span", "", pages.length === 1 ? t("page1") : t("pagesN", { n: pages.length })));
+  h.append(info);
+  {
+    const acts = el("div", "acts");
+    const del = el("button", "btn btn-danger btn-sm", t("removeFile")); del.type = "button";
+    del.onclick = () => { if (pages.some(p => p.status === "reading")) return; state.pages = state.pages.filter(p => !pages.includes(p)); render(); };
+    const cp = el("button", "btn btn-soft btn-sm"); cp.type = "button"; cp.dataset.need = "text"; cp.setAttribute("aria-label", t("copy"));
+    cp.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+    cp.append(el("span", "lbltxt", t("copy")));
+    cp.onclick = () => copyPages(pages);
+    const dl = el("button", "btn btn-primary btn-sm", t("download") + " " + fmtLabel()); dl.type = "button"; dl.dataset.need = "text";
+    dl.onclick = () => exportPages(pages, pages[0].source.replace(/\.[^.]+$/, "") || "document");
+    acts.append(del, cp, dl);
+    h.append(acts);
+  }
+  return h;
+}
+function render() {
+  const box = $("#pages"); box.textContent = "";
+  const empty = !state.pages.length;
+  $("#steps").hidden = !empty; $("#drop").classList.toggle("big", empty); $(".wrap").classList.toggle("empty", empty); $("#bar").hidden = empty;
+  groups().forEach(g => {
+    const sec = el("section", "filegroup");
+    sec.append(headFor(g));
+    g.forEach(p => sec.appendChild(cardFor(p)));
+    box.appendChild(sec);
+  });
+  renderBar();
+}
+function fmtLabel() { return ({ docx: "Word", txt: "TXT", md: "MD", html: "HTML" })[$("#fmtSel").value]; }
+function renderBar() {
+  const n = state.pages.length;
+  const done = state.pages.filter(p => p.status === "done" || p.status === "layer").length;
+  const waiting = state.pages.filter(p => p.status === "queued" || p.status === "error").length;
+  $("#count").textContent = !n ? t("count", { n: 0 }) : state.running ? t("progress", { d: done, n }) : waiting ? t("ready", { n: waiting }) : t("count", { n });
+  $("#progBar").style.width = n ? (100 * done / n) + "%" : "0%";
+  const canRead = waiting > 0 && canOcr() && !state.running;
+  $("#readBtn").hidden = !canRead;
+  $("#stopBtn").hidden = !state.running;
+  const hasText = state.pages.some(p => p.text.trim());
+  $("#dlBtn").disabled = !hasText; $("#copyBtn").disabled = !hasText; $("#fmtSel").disabled = !hasText;
+  const many = groups().length > 1;
+  $("#dlBtn .lbltxt").textContent = t(many ? "downloadAll" : "download"); $("#dlBtn .fmtx").textContent = " " + fmtLabel();
+  $("#copyBtn .lbltxt").textContent = t(many ? "copyAll" : "copy");
+  groups().forEach(g => {
+    const h = document.querySelector(`[data-head="${g[0].file}"]`); if (!h) return;
+    const ok = g.some(p => p.text.trim());
+    h.querySelectorAll("[data-need=text]").forEach(b => b.disabled = !ok);
+  });
+  $("#clearBtn").hidden = !n || state.running;
+}
+
+/* ------------------------------------------------------------------ controls */
+document.querySelectorAll("[data-ui]").forEach(b => b.onclick = () => { ui = b.dataset.ui; try { localStorage.setItem("s2w-ui", ui); } catch (e) {} renderStatic(); render(); });
+$("#readBtn").onclick = () => { state.pages.forEach(p => { if (p.status === "error") p.status = "queued"; }); render(); runQueue(); };
+function openViewer(p) {
+  const v = $("#viewer"); $("#vname").textContent = (p.source + " " + p.where).trim();
+  $("#vimg").src = p.full || (p.full = p.canvas.toDataURL("image/jpeg", .9)); $("#vimg").alt = $("#vname").textContent;
+  if (v.showModal) v.showModal(); else v.setAttribute("open", "");
+}
+$("#vclose").onclick = () => $("#viewer").close();
+$("#viewer").addEventListener("click", e => { if (e.target.id === "viewer") e.target.close(); });
+$("#stopBtn").onclick = () => {
+  if (state.ctl) state.ctl.abort();
+  terminateTessWorker();
+};
+$("#clearBtn").onclick = () => { state.pages = []; errs.length = 0; $("#errors").hidden = true; render(); };
+
+let toastTimer;
+function toast(msg) { const el = $("#toast"); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.hidden = true, 4200); }
+
+function fullMarkdown(pageBreaks, pages = state.pages) {
+  return pages.filter(p => p.text.trim() && p.text.trim() !== "[no text]")
+    .map(p => p.text.trim()).join(pageBreaks ? "\n\n<!--pagebreak-->\n\n" : "\n\n");
+}
+async function copyPages(pages) {
+  const text = toPlain(parseMd(fullMarkdown(false, pages)));
+  try { await navigator.clipboard.writeText(text); toast(t("copied")); }
+  catch (e) { const ed = document.querySelector(`[data-ed="${pages[0].id}"]`); if (ed) { ed.focus(); getSelection().selectAllChildren(ed); } }
+}
+async function saveFile(filename, data) {
+  if (downloads) {
+    return downloads.save({ filename, data });
+  }
+  const mimeByExt = {
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    txt: "text/plain;charset=utf-8",
+    md: "text/markdown;charset=utf-8",
+    html: "text/html;charset=utf-8"
+  };
+  const ext = filename.split(".").pop().toLowerCase();
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mimeByExt[ext] || "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+async function exportPages(pages, base) {
+  const md = fullMarkdown($("#pageBreaks").checked, pages);
+  if (!md.trim()) { toast(t("nothing")); return; }
+  const fmt = $("#fmtSel").value;
+  const blocks = parseMd(md);
+  let data;
+  if (fmt === "docx") data = await toDocx(blocks, docLang(md));
+  else if (fmt === "txt") data = "\ufeff" + toPlain(blocks).replace(/\n/g, "\r\n");   // BOM + CRLF: opens right in old Windows Notepad too
+  else if (fmt === "md") data = md.replace(/<!--pagebreak-->/g, "---");
+  else data = toHtml(blocks, base);
+  const filename = base + "." + fmt;
+  try { await saveFile(filename, data); toast(t("saved", { file: filename })); }
+  catch (e) { if (e && e.code !== "declined") toast(e && e.code === "rate_limited" ? t("rateLimited") : t("noDownloads")); }
+}
+$("#copyBtn").onclick = () => copyPages(state.pages);
+$("#dlBtn").onclick = () => {
+  const g = groups();
+  const base = g.length === 1 ? (g[0][0].source.replace(/\.[^.]+$/, "") || "document") : "scan-to-word-all";
+  exportPages(state.pages, base);
+};
+$("#fmtSel").onchange = () => render();
+
+/* ------------------------------------------------------------------ markdown -> blocks */
+function parseMd(md) {
+  const lines = md.split(/\r?\n/), blocks = []; let para = [];
+  const flush = () => { if (para.length) { blocks.push({ t: "p", text: para.join("\n") }); para = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (s === "<!--pagebreak-->") { flush(); blocks.push({ t: "pb" }); continue; }
+    if (!s) { flush(); continue; }
+    let m;
+    if ((m = s.match(/^(#{1,6})\s+(.*)$/))) { flush(); blocks.push({ t: "h", level: m[1].length, text: m[2] }); continue; }
+    if (s.startsWith("|") && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      flush(); const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const r = lines[i].trim();
+        if (!/^\|?[\s:|-]+\|?$/.test(r)) rows.push(r.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|")));
+        i++;
+      }
+      i--; blocks.push({ t: "table", rows }); continue;
+    }
+    if ((m = s.match(/^([-*•]|\d{1,3}[.)])\s+(.*)$/))) { flush(); blocks.push({ t: "li", ordered: /\d/.test(m[1]), mark: m[1], text: m[2] }); continue; }
+    para.push(s);
+  }
+  flush();
+  return blocks;
+}
+function runs(text) {
+  const out = [];
+  text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).forEach(part => {
+    if (!part) return;
+    if (/^\*\*.+\*\*$/.test(part)) out.push({ s: part.slice(2, -2), b: true });
+    else if (/^\*[^*].*\*$/.test(part) && part.length > 2) out.push({ s: part.slice(1, -1), i: true });
+    else out.push({ s: part });
+  });
+  return out;
+}
+const plain = (s) => runs(s).map(r => r.s).join("");
+
+function toPlain(blocks) {
+  const out = [];
+  for (const b of blocks) {
+    if (b.t === "h" || b.t === "p") out.push(plain(b.text), "");
+    else if (b.t === "li") out.push((b.ordered ? b.mark + " " : "- ") + plain(b.text));
+    else if (b.t === "table") {
+      const rows = b.rows.map(r => r.map(plain)), w = Math.max(...rows.map(r => r.length));
+      const widths = [...Array(w).keys()].map(c => Math.max(...rows.map(r => (r[c] || "").length)));
+      rows.forEach(r => out.push(widths.map((wd, c) => (r[c] || "").padEnd(wd)).join("  ").trimEnd())); out.push("");
+    } else if (b.t === "pb") out.push("\f");
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function blocksToHtml(blocks) {
+  const inl = (s) => runs(s).map(r => { let x = esc(r.s).replace(/\n/g, "<br>"); if (r.b) x = `<strong>${x}</strong>`; if (r.i) x = `<em>${x}</em>`; return x; }).join("");
+  const body = []; let list = null;
+  const close = () => { if (list) { body.push(`</${list}>`); list = null; } };
+  for (const b of blocks) {
+    if (b.t === "li") { const tag = b.ordered ? "ol" : "ul"; if (list !== tag) { close(); body.push(`<${tag}>`); list = tag; } body.push(`<li>${inl(b.text)}</li>`); continue; }
+    close();
+    if (b.t === "h") body.push(`<h${b.level}>${inl(b.text)}</h${b.level}>`);
+    else if (b.t === "p") body.push(`<p>${inl(b.text)}</p>`);
+    else if (b.t === "table") body.push("<table>" + b.rows.map((r, i) => "<tr>" + r.map(c => i ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join("") + "</tr>").join("") + "</table>");
+    else if (b.t === "pb") body.push('<hr style="page-break-after:always">');
+  }
+  close();
+  return body.join("\n");
+}
+const mdToHtml = (md) => md.trim() ? blocksToHtml(parseMd(md)) : "";
+function toHtml(blocks, title) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.3rem .6rem;text-align:left}</style></head><body>\n${blocksToHtml(blocks)}\n</body></html>\n`;
+}
+
+// Editor DOM back to Markdown (headings, paragraphs with line breaks, lists, tables, bold, italic).
+function domToMd(root) {
+  const inline = (n) => {
+    if (n.nodeType === 3) return n.nodeValue.replace(/\u00a0/g, " ");
+    if (n.nodeName === "BR") return "\n";
+    const inner = [...n.childNodes].map(inline).join("");
+    if (/^(B|STRONG)$/.test(n.nodeName) && inner.trim()) return "**" + inner + "**";
+    if (/^(I|EM)$/.test(n.nodeName) && inner.trim()) return "*" + inner + "*";
+    if (/^(DIV|P|H[1-6]|LI|TR)$/.test(n.nodeName)) return "\n" + inner + "\n";
+    return inner;
+  };
+  const cell = (c) => inline(c).replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|").trim();
+  const out = [];
+  for (const n of root.childNodes) {
+    const N = n.nodeName;
+    if (/^H[1-6]$/.test(N)) { const s = inline(n).replace(/\s*\n\s*/g, " ").trim(); if (s) out.push("#".repeat(+N[1]) + " " + s); }
+    else if (N === "UL" || N === "OL") out.push([...n.children].map((li, i) => (N === "OL" ? (i + 1) + ". " : "- ") + inline(li).replace(/\s*\n\s*/g, " ").trim()).join("\n"));
+    else if (N === "TABLE") {
+      const rows = [...n.querySelectorAll("tr")].map(tr => [...tr.children].map(cell));
+      if (rows.length) out.push(["| " + rows[0].join(" | ") + " |", "|" + rows[0].map(() => "---").join("|") + "|", ...rows.slice(1).map(r => "| " + r.join(" | ") + " |")].join("\n"));
+    }
+    else { const s = inline(n).replace(/^\n+|\n+$/g, "").replace(/\n{2,}/g, "\n\n"); if (s.trim()) out.push(s); }
+  }
+  return out.join("\n\n");
+}
+
+/* ------------------------------------------------------------------ docx writer (WordprocessingML by hand) */
+const xesc = (s) => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+function wRuns(text, bold) {
+  return runs(text).map(r => {
+    const pr = (r.b || bold ? "<w:b/>" : "") + (r.i ? "<w:i/>" : "");
+    return r.s.split("\n").map((piece, k) => (k ? "<w:r><w:br/></w:r>" : "") +
+      `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}<w:t xml:space="preserve">${xesc(piece)}</w:t></w:r>`).join("");
+  }).join("");
+}
+// Word's spell-check language: Tajik letters mean Tajik, other Cyrillic means Russian.
+function docLang(text) { return /[ғӣқӯҳҷҒӢҚӮҲҶ]/.test(text) ? "tg-Cyrl-TJ" : /[а-яё]/i.test(text) ? "ru-RU" : "en-US"; }
+async function toDocx(blocks, lang = "en-US") {
+  const body = [];
+  for (const b of blocks) {
+    if (b.t === "h") body.push(`<w:p><w:pPr><w:pStyle w:val="Heading${Math.min(b.level, 3)}"/></w:pPr>${wRuns(b.text)}</w:p>`);
+    else if (b.t === "p") body.push(`<w:p>${wRuns(b.text)}</w:p>`);
+    else if (b.t === "li") body.push(`<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/><w:spacing w:after="60"/></w:pPr>${wRuns((b.ordered ? b.mark : "•") + "\t" + b.text)}</w:p>`);
+    else if (b.t === "pb") body.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+    else if (b.t === "table") {
+      const w = Math.max(...b.rows.map(r => r.length)), cw = Math.floor(9360 / w);
+      const bd = ["top", "left", "bottom", "right", "insideH", "insideV"].map(s => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join("");
+      const rows = b.rows.map((r, ri) => "<w:tr>" + [...Array(w).keys()].map(c =>
+        `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>${wRuns(r[c] || "", ri === 0)}</w:p></w:tc>`).join("") + "</w:tr>").join("");
+      body.push(`<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${bd}</w:tblBorders><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${cw}"/>`.repeat(w)}</w:tblGrid>${rows}</w:tbl><w:p/>`);
+    }
+  }
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const heading = (n, sz) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3A93"/><w:sz w:val="${sz}"/></w:rPr></w:style>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${heading(1, 32)}${heading(2, 28)}${heading(3, 24)}</w:styles>`;
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  zip.file("word/document.xml", doc);
+  zip.file("word/styles.xml", styles);
+  return zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+
+renderStatic();
+render();
+</script>
+</body>
+</html>
